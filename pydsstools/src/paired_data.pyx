@@ -448,7 +448,7 @@ cdef class PairedDataContainer:
             if all(s=='' for s in labels):
                 labels = []
             if labels:
-                label_byte_string = "\x00".join([x.encode('ascii') for x in labels]) + b'\x00'
+                label_byte_string = b"\x00".join([x.encode('ascii') for x in labels]) + b'\x00'
 
             self._ylabels_bytes = bytearray(label_byte_string)        
         
@@ -464,7 +464,7 @@ cdef class PairedDataContainer:
                 rev_labels.append(rev_label)
 
             if rev_labels:
-                label_byte_string = "\x00".join([x.encode('ascii') for x in rev_labels]) + b'\x00'
+                label_byte_string = b"\x00".join([x.encode('ascii') for x in rev_labels]) + b'\x00'
 
             self._ylabels_bytes = bytearray(label_byte_string)        
         
