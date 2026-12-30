@@ -443,7 +443,8 @@ cdef void _write_location_dss6(long long *ifltab, TimeSeriesContainer tsc,
     icdesc[5] = int(loc.vertical_datum)
 
     # --- Timezone (single slot; loc.time_zone has priority over tsc.tzid) ---
-    ctzone[0] = 0
+    # Fortran CHARACTER arguments are blank padded, not NUL terminated.
+    memset(ctzone, c' ', sizeof(ctzone))
     tz_str = ""
     if loc.time_zone:
         tz_str = loc.time_zone
@@ -457,32 +458,25 @@ cdef void _write_location_dss6(long long *ifltab, TimeSeriesContainer tsc,
         tz_str = tsc.tzid
     if tz_str:
         _btz = tz_str.encode("ascii")
-        if len(_btz) >= sizeof(ctzone):
-            _btz = _btz[:sizeof(ctzone) - 1]
+        _btz = _btz[:sizeof(ctzone)]
         memcpy(ctzone, PyBytes_AS_STRING(_btz), len(_btz))
-        ctzone[len(_btz)] = 0
 
     # --- Supplemental ---
-    csupp[0] = 0
+    memset(csupp, c' ', sizeof(csupp))
     if loc.supplemental:
         _bsupp = "\n".join(f"{k}:{v}" for k, v in loc.supplemental.items()).encode("ascii")
-        if len(_bsupp) >= sizeof(csupp):
-            _bsupp = _bsupp[:sizeof(csupp) - 1]
+        _bsupp = _bsupp[:sizeof(csupp)]
         memcpy(csupp, PyBytes_AS_STRING(_bsupp), len(_bsupp))
-        csupp[len(_bsupp)] = 0
 
     # --- Units and type (from TimeSeriesContainer) ---
-    cunits[0] = ctype[0] = 0
+    memset(cunits, c' ', sizeof(cunits))
+    memset(ctype, c' ', sizeof(ctype))
     _bunits = tsc._data_units.encode("ascii")
     _btype  = tsc._data_type.encode("ascii")
-    if len(_bunits) >= sizeof(cunits):
-        _bunits = _bunits[:sizeof(cunits) - 1]
-    if len(_btype) >= sizeof(ctype):
-        _btype = _btype[:sizeof(ctype) - 1]
+    _bunits = _bunits[:sizeof(cunits)]
+    _btype = _btype[:sizeof(ctype)]
     memcpy(cunits, PyBytes_AS_STRING(_bunits), len(_bunits))
-    cunits[len(_bunits)] = 0
     memcpy(ctype, PyBytes_AS_STRING(_btype), len(_btype))
-    ctype[len(_btype)] = 0
 
     # --- Quality (DSS-6: at most one integer quality per value) ---
     jqual_dummy[0] = 0
