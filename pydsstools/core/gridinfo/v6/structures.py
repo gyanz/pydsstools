@@ -464,7 +464,8 @@ class GridInfo6Base:
                 self.first_parallel,
                 self.sec_parallel,
                 self.lat_origin,
-                self.proj_units
+                # proj_units is a ctypes int32 array; decode it for the WKT
+                ints_to_str(list(self.proj_units)).strip() or "Meter"
             )
 
         elif self.grid_type == 430:

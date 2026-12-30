@@ -1188,8 +1188,8 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
     elif grid_type == DATA_TYPE_AGT:
         set_cstring(&zsgs[0]._dataSource,'')
         set_cstring(&zsgs[0]._srsDefinition,ginfo6._infer_crs())
-        zsgs[0]._xCoordOfGridCellZero = 0
-        zsgs[0]._yCoordOfGridCellZero = 0
+        zsgs[0]._xCoordOfGridCellZero = ginfo6.xcoord_cell0
+        zsgs[0]._yCoordOfGridCellZero = ginfo6.ycoord_cell0
         zsgs[0]._srsDefinitionType = 0
         set_cstring(&zsgs[0]._srsName,ginfo6._infer_crs_name())
         set_cstring(&zsgs[0]._timeZoneID,'UTC (Undefined)')
