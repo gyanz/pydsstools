@@ -28,9 +28,12 @@ cdef class PairedDataStruct:
 
     cdef:
         zStructPairedData *zpds
+        # True if the buffers hold the whole record although a window was requested
+        bint _whole_record
 
     def __cinit__(self,*arg,**kwargs):
         self.zpds=NULL
+        self._whole_record = False
 
     def __dealloc__(self):
         if self.zpds:
@@ -77,15 +80,34 @@ cdef class PairedDataStruct:
         np.set_array_base(arr, self)
         return arr
 
+    cdef tuple _window_slices(self):
+        """Row and column slices of the window; a start of 0 means the whole axis."""
+        cdef:
+            int row = max(self.zpds[0].startingOrdinate - 1, 0)
+            int col = max(self.zpds[0].startingCurve - 1, 0)
+        return slice(row, row + self.rows), slice(col, col + self.cols)
+
     @property
     def x_data(self):
         if self.zpds:
+            if self._whole_record:
+                rows, _ = self._window_slices()
+                values = self._values_array(self.zpds[0].floatOrdinates,
+                                            self.zpds[0].doubleOrdinates,
+                                            1, self.zpds[0].numberOrdinates)
+                return None if values is None else values[:, rows]
             return self._values_array(self.zpds[0].floatOrdinates,
                                       self.zpds[0].doubleOrdinates, 1, self.rows)
 
     @property
     def y_data(self):
         if self.zpds:
+            if self._whole_record:
+                rows, cols = self._window_slices()
+                values = self._values_array(self.zpds[0].floatValues,
+                                            self.zpds[0].doubleValues,
+                                            self.zpds[0].numberCurves, self.zpds[0].numberOrdinates)
+                return None if values is None else values[cols, rows]
             return self._values_array(self.zpds[0].floatValues,
                                       self.zpds[0].doubleValues, self.cols, self.rows)
 
@@ -213,13 +235,10 @@ cdef class PairedDataStruct:
     def y_labels(self):
         cdef:
             int label_length
-            int col_start,col_end
             list labels
             bytes clabel
 
-        col_start = self.col_start
-        col_end = self.col_end
-        labels = ['' for i in range(col_start,col_end+1)]
+        labels = [''] * self.cols
 
         if self.zpds:
             if self.zpds[0].labelsLength and self.zpds[0].labels:
@@ -230,6 +249,8 @@ cdef class PairedDataStruct:
                 _labels = [x.decode().strip() for x in _labels]
                 if _labels and _labels[-1] == "":
                     _labels = _labels[:-1]
+                if self._whole_record:
+                    _labels = _labels[self._window_slices()[1]]
                 for i,label in enumerate(_labels):
                     labels[i] = label    
 

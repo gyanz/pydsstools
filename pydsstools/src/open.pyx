@@ -351,6 +351,8 @@ cdef class Open:
         self.read_status = zpdRetrieve(self.ifltab, zpds, retrieve_doubles)
         isError(self.read_status)
         pd_st = createPDS(zpds)
+        # heclib ignores the window in DSS-6 files and returns the whole record.
+        pd_st._whole_record = window is not None and zgetVersion(self.ifltab) == 6
         return pd_st
 
     cpdef int _prealloc_pd(self, PairedDataContainer pdc) except *:
