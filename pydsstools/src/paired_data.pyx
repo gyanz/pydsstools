@@ -28,9 +28,12 @@ cdef class PairedDataStruct:
 
     cdef:
         zStructPairedData *zpds
+        # True if the buffers hold the whole record although a window was requested
+        bint _whole_record
 
     def __cinit__(self,*arg,**kwargs):
         self.zpds=NULL
+        self._whole_record = False
 
     def __dealloc__(self):
         if self.zpds:
@@ -44,8 +47,8 @@ cdef class PairedDataStruct:
         Returns
         -------
             x,curves and labels_list
-            x: cython array of x axis values which is common for all the curves
-            curves: multidimension cython array with each row representing a curve
+            x: numpy array of x axis values which is common for all the curves
+            curves: 2-D numpy array with each row representing a curve
             labels_list: list containing names of the curves
 
         Notes
@@ -56,45 +59,57 @@ cdef class PairedDataStruct:
             * Paired data conventions is the first row is row 1 and the first
               column is column 1, not row 0 or column 0.        
         """
+        return self.x_data, self.y_data, self.y_labels
+
+    cdef object _values_array(self, void *floats, void *doubles, int nrows, int ncols):
+        """Array over the float or the double buffer, whichever heclib filled.
+
+        The buffers belong to this object, so the array keeps a reference to it.
+        """
         cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_xdata = view.array(shape=(1,rows), 
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
+            np.npy_intp dims[2]
+            np.ndarray arr
+        dims[0] = nrows
+        dims[1] = ncols
+        if doubles != NULL:
+            arr = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, doubles)
+        elif floats != NULL:
+            arr = np.PyArray_SimpleNewFromData(2, dims, np.NPY_FLOAT, floats)
+        else:
+            return None
+        np.set_array_base(arr, self)
+        return arr
 
-            view.array ca_view_ydata = view.array(shape=(cols,rows),
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_xdata.data = <char *>(self.zpds[0].floatOrdinates)
-        ca_view_ydata.data = <char *>(self.zpds[0].floatValues)
-        labels_list = self.labels
-        return ca_view_xdata,ca_view_ydata,labels_list
+    cdef tuple _window_slices(self):
+        """Row and column slices of the window; a start of 0 means the whole axis."""
+        cdef:
+            int row = max(self.zpds[0].startingOrdinate - 1, 0)
+            int col = max(self.zpds[0].startingCurve - 1, 0)
+        return slice(row, row + self.rows), slice(col, col + self.cols)
 
     @property
     def x_data(self):
-        cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_xdata = view.array(shape=(1,rows), 
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_xdata.data = <char *>(self.zpds[0].floatOrdinates)
-        return ca_view_xdata
+        if self.zpds:
+            if self._whole_record:
+                rows, _ = self._window_slices()
+                values = self._values_array(self.zpds[0].floatOrdinates,
+                                            self.zpds[0].doubleOrdinates,
+                                            1, self.zpds[0].numberOrdinates)
+                return None if values is None else values[:, rows]
+            return self._values_array(self.zpds[0].floatOrdinates,
+                                      self.zpds[0].doubleOrdinates, 1, self.rows)
 
     @property
     def y_data(self):
-        cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_ydata = view.array(shape=(cols,rows),
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_ydata.data = <char *>(self.zpds[0].floatValues)
-        return ca_view_ydata
+        if self.zpds:
+            if self._whole_record:
+                rows, cols = self._window_slices()
+                values = self._values_array(self.zpds[0].floatValues,
+                                            self.zpds[0].doubleValues,
+                                            self.zpds[0].numberCurves, self.zpds[0].numberOrdinates)
+                return None if values is None else values[cols, rows]
+            return self._values_array(self.zpds[0].floatValues,
+                                      self.zpds[0].doubleValues, self.cols, self.rows)
 
     @property
     def data_type(self):
@@ -220,13 +235,10 @@ cdef class PairedDataStruct:
     def y_labels(self):
         cdef:
             int label_length
-            int col_start,col_end
             list labels
             bytes clabel
 
-        col_start = self.col_start
-        col_end = self.col_end
-        labels = ['' for i in range(col_start,col_end+1)]
+        labels = [''] * self.cols
 
         if self.zpds:
             if self.zpds[0].labelsLength and self.zpds[0].labels:
@@ -237,6 +249,8 @@ cdef class PairedDataStruct:
                 _labels = [x.decode().strip() for x in _labels]
                 if _labels and _labels[-1] == "":
                     _labels = _labels[:-1]
+                if self._whole_record:
+                    _labels = _labels[self._window_slices()[1]]
                 for i,label in enumerate(_labels):
                     labels[i] = label    
 
@@ -448,7 +462,7 @@ cdef class PairedDataContainer:
             if all(s=='' for s in labels):
                 labels = []
             if labels:
-                label_byte_string = "\x00".join([x.encode('ascii') for x in labels]) + b'\x00'
+                label_byte_string = b"\x00".join([x.encode('ascii') for x in labels]) + b'\x00'
 
             self._ylabels_bytes = bytearray(label_byte_string)        
         
@@ -464,7 +478,7 @@ cdef class PairedDataContainer:
                 rev_labels.append(rev_label)
 
             if rev_labels:
-                label_byte_string = "\x00".join([x.encode('ascii') for x in rev_labels]) + b'\x00'
+                label_byte_string = b"\x00".join([x.encode('ascii') for x in rev_labels]) + b'\x00'
 
             self._ylabels_bytes = bytearray(label_byte_string)        
         
