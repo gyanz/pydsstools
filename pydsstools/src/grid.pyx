@@ -42,7 +42,9 @@ cdef class SpatialGridStruct:
         cdef char* result = ''
         if self.zsgs:
             result = self.zsgs[0].pathname
-        return result
+            if result:
+                return result
+        return ''
 
     cdef int size(self):
         cdef:
@@ -96,10 +98,12 @@ cdef class SpatialGridStruct:
         return result
 
     cdef str srs_name(self):
-        cdef char* result = ''
+        cdef char* result = NULL
         if self.zsgs:
             result = self.zsgs[0]._srsName
-        return result
+            if result:
+                return result
+        return ''
 
     cdef str srs_definition(self):
         cdef:
@@ -171,10 +175,12 @@ cdef class SpatialGridStruct:
         return result
 
     cdef str timeZoneID(self):
-        cdef char* result = ''
+        cdef char* result = NULL
         if self.zsgs:
             result = self.zsgs[0]._timeZoneID
-        return result
+            if result:
+                return result
+        return ''
 
     cdef int timeZoneRawOffset(self):
         cdef int result = 0
@@ -748,9 +754,16 @@ cdef int save_grid0(long long *ifltab, const char* pathname, float[:,::1] data, 
             logger.error('There was error compressing the grid data using HEC-Style RLE compression. Grid version 6 data was not written.')
             return -1
 
-        comp_buffer = <void*>&_comp_buffer[0] # zlib uses void* buffer, so doing this for clean code without extra variables
         comp_buffer_bytes = _comp_buffer_bytes[0]  
         comp_buffer_len = <int>((comp_buffer_bytes + 4 - 1)/4.0) # padding
+        # Each int32 written to DSS holds two int16 tokens, the first in the upper half
+        # (see read_grid0). Pad to whole ints and swap the pairs on little-endian machines.
+        tokens = np.zeros(2*comp_buffer_len,dtype=np.int16)
+        tokens[:comp_buffer_bytes//2] = np.asarray(_comp_buffer)[:comp_buffer_bytes//2]
+        if sys.byteorder == 'little':
+            tokens = tokens.reshape(-1, 2)[:, ::-1].ravel().copy()
+        _comp_buffer = tokens
+        comp_buffer = <void*>&_comp_buffer[0] # zlib uses void* buffer, so doing this for clean code without extra variables
         gridinfo.compression_size = comp_buffer_bytes
         gridinfo.compression_base = base
         gridinfo.compression_factor = factor
@@ -854,10 +867,15 @@ cdef int get_grid_datalen_from_path(long long *ifltab, const char* pathname):
     zstructFree(srs_ptr)
     return comp_len
 
+# Ints in the header fields that every ver0 grid type stores
+cdef enum:
+    MIN_GRID0_HEADER = 63
+
 cdef np.ndarray read_grid0(long long *ifltab, const char *pathname, object ginfo6, bint retrieve_data):
     cdef:
         int grid_type
         int flat_size = 0
+        int info_capacity = 0
         int flat_size_qc = 0
         np.ndarray info_flat
         int[::1] info_flat_mv
@@ -891,15 +909,32 @@ cdef np.ndarray read_grid0(long long *ifltab, const char *pathname, object ginfo
     grid_type = ginfo6.grid_type
 
     logger.info("Retrieve the flat gridinfo and length of compressed data as int from DSS file")
-    flat_size = ginfo6.info_fsize
-    info_flat = ginfo6.to_int_array()
+    # zreadx takes the header buffer capacity as a number of ints, not bytes.
+    # Query the stored length first so that the buffer always holds the header.
+    zreadx(ifltab, pathname,
+           dummy_int, &zero, &flat_size,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, &comp_data_len,
+           &plan, &found)
+
+    if found == 0:
+        return None
+
+    if flat_size < MIN_GRID0_HEADER:
+        logger.error('The ver0 grid header is too short ({} ints)'.format(flat_size))
+        return None
+
+    # Zeros, not the defaults of ginfo6, stand in for fields that are not stored.
+    info_flat = np.zeros(max(flat_size, ginfo6.to_int_array().size), dtype=np.int32)
     info_flat_mv = info_flat
+    info_capacity = info_flat.size
 
     #comp_data = np.empty(comp_data_len,dtype=np.int32)
     #comp_data_mv = comp_data
 
     zreadx(ifltab, pathname,
-           &info_flat_mv[0], &flat_size, &flat_size, # retrieves flat info since flat_size > 0
+           &info_flat_mv[0], &info_capacity, &flat_size, # retrieves flat info since flat_size > 0
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, &comp_data_len, # retrieves comp_data_len since second term is zero
@@ -1014,7 +1049,9 @@ cdef np.ndarray read_grid0(long long *ifltab, const char *pathname, object ginfo
                 nodata = ginfo6.nodata
                 out_data[out_data == nodata] = UNDEFINED_FLOAT
             
-            else:
+            elif comp_method != PRECIP_2_BYTE:
+                # hec_uncompress already marks missing cells. Decoded PRECIP_2_BYTE values
+                # are rounded, so valid cells can fall just outside the stored min and max.
                 out_data[(out_data < min_val) | (out_data > max_val)] = UNDEFINED_FLOAT
 
             out_data = np.ma.masked_values(out_data,UNDEFINED_FLOAT)
@@ -1025,6 +1062,7 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
     cdef:
         char* pathname 
         int flat_size = 0
+        int info_capacity = 0
         int flat_size_qc = 0
         np.ndarray info_flat
         int grid_type
@@ -1062,13 +1100,30 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
 
     logger.info("Retrieve the flat gridinfo and length of compressed data as int from DSS file")
     logger.debug("QC: comp_data_len using func: %s",get_grid_datalen_from_path(ifltab,pathname))
-    # We already know info flat size
-    flat_size = ginfo6.info_fsize
-    info_flat = ginfo6.to_int_array()
+    # zreadx takes the header buffer capacity as a number of ints, not bytes.
+    # Query the stored length first so that the buffer always holds the header.
+    zreadx(ifltab, pathname,
+           dummy_int, &zero, &flat_size,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, &comp_data_len,
+           &plan, &found)
+
+    if found == 0:
+        logger.error('The pathname does not corresponds to valid ver0 grid data')
+        return 0
+
+    if flat_size < MIN_GRID0_HEADER:
+        logger.error('The ver0 grid header is too short ({} ints)'.format(flat_size))
+        return 0
+
+    # Zeros, not the defaults of ginfo6, stand in for fields that are not stored.
+    info_flat = np.zeros(max(flat_size, ginfo6.to_int_array().size), dtype=np.int32)
     info_flat_mv = info_flat
+    info_capacity = info_flat.size
 
     zreadx(ifltab, pathname,
-           &info_flat_mv[0], &flat_size, &flat_size, # retrieves flat info since flat_size > 0
+           &info_flat_mv[0], &info_capacity, &flat_size, # retrieves flat info since flat_size > 0
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, &comp_data_len, # retrieves comp_data_len since second term is zero
@@ -1133,8 +1188,8 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
     elif grid_type == DATA_TYPE_AGT:
         set_cstring(&zsgs[0]._dataSource,'')
         set_cstring(&zsgs[0]._srsDefinition,ginfo6._infer_crs())
-        zsgs[0]._xCoordOfGridCellZero = 0
-        zsgs[0]._yCoordOfGridCellZero = 0
+        zsgs[0]._xCoordOfGridCellZero = ginfo6.xcoord_cell0
+        zsgs[0]._yCoordOfGridCellZero = ginfo6.ycoord_cell0
         zsgs[0]._srsDefinitionType = 0
         set_cstring(&zsgs[0]._srsName,ginfo6._infer_crs_name())
         set_cstring(&zsgs[0]._timeZoneID,'UTC (Undefined)')
@@ -1267,7 +1322,8 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
             if grid_type == 430:
                 nodata = ginfo6.nodata
                 out_data_np[out_data_np == nodata] = UNDEFINED_FLOAT
-            else:
+            elif comp_method != PRECIP_2_BYTE:
+                # See read_grid0: decoded values are rounded and missing cells already marked.
                 out_data_np[(out_data_np < min_val) | (out_data_np > max_val)] = UNDEFINED_FLOAT
         
             zsgs[0]._data = <void*>out_data

@@ -138,6 +138,9 @@ class GridInfo6Base:
             size = 124
             gsize = 124
 
+        if isinstance(info, SpecifiedInfo6):
+            # sizeof() counts pointers and padding that are not stored
+            fsize = 4 * info.to_int_array().size
         info.info_fsize = fsize
         info.info_size = size
         info.info_gsize = gsize
@@ -165,27 +168,23 @@ class GridInfo6Base:
             Initialized SpecifiedInfo6 with allocated string arrays.
         """
         info = SpecifiedInfo6(grid_type=430)
-        flat_size = ctypes.sizeof(SpecifiedInfo6)
 
         # Allocate crs_name
         count = crs_name_length
-        flat_size += count * 4
         info.crs_name_length = count
         info.crs_name = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
         # Allocate crs_def
         count = crs_def_length
-        flat_size += count * 4
         info.crs_def_length = count
         info.crs_def = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
         # Allocate tzid
         count = tzid_length
-        flat_size += count * 4
         info.tzid_length = count
         info.tzid = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
-        info.info_fsize = flat_size
+        info.info_fsize = 4 * info.to_int_array().size
         return info
 
     def update_from_int_array(self, ar):
@@ -292,7 +291,7 @@ class GridInfo6Base:
                     if issubclass(_typ, (ctypes.c_float,)):
                         val = int32_to_float32(val)
                     vals.append(val)
-                if isinstance(vals[0], float):
+                if issubclass(_typ, (ctypes.c_float,)):
                     setattr(info, name, (ctypes.c_float * length)(*vals))
                 else:
                     setattr(info, name, (ctypes.c_int32 * length)(*vals))
@@ -464,7 +463,8 @@ class GridInfo6Base:
                 self.first_parallel,
                 self.sec_parallel,
                 self.lat_origin,
-                self.proj_units
+                # proj_units is a ctypes int32 array; decode it for the WKT
+                ints_to_str(list(self.proj_units)).strip() or "Meter"
             )
 
         elif self.grid_type == 430:
@@ -505,9 +505,8 @@ class GridInfo6Base:
             crs_name = ints_to_str(data).strip()
             if not crs_name:
                 # Try to extract from crs_def
-                crs_name = crs_short_name(self._infer_crs())
-                if crs_name is None:
-                    crs_name = ""
+                # crs_short_name returns False when the definition cannot be parsed
+                crs_name = crs_short_name(self._infer_crs()) or ""
             return crs_name
 
         return ""
