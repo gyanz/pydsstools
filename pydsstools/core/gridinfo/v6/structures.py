@@ -138,6 +138,9 @@ class GridInfo6Base:
             size = 124
             gsize = 124
 
+        if isinstance(info, SpecifiedInfo6):
+            # sizeof() counts pointers and padding that are not stored
+            fsize = 4 * info.to_int_array().size
         info.info_fsize = fsize
         info.info_size = size
         info.info_gsize = gsize
@@ -165,27 +168,23 @@ class GridInfo6Base:
             Initialized SpecifiedInfo6 with allocated string arrays.
         """
         info = SpecifiedInfo6(grid_type=430)
-        flat_size = ctypes.sizeof(SpecifiedInfo6)
 
         # Allocate crs_name
         count = crs_name_length
-        flat_size += count * 4
         info.crs_name_length = count
         info.crs_name = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
         # Allocate crs_def
         count = crs_def_length
-        flat_size += count * 4
         info.crs_def_length = count
         info.crs_def = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
         # Allocate tzid
         count = tzid_length
-        flat_size += count * 4
         info.tzid_length = count
         info.tzid = (ctypes.c_int32 * count)(*[0 for x in range(count)])
 
-        info.info_fsize = flat_size
+        info.info_fsize = 4 * info.to_int_array().size
         return info
 
     def update_from_int_array(self, ar):

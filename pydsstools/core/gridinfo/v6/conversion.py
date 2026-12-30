@@ -377,7 +377,6 @@ def gridinfo7_to_gridinfo6(gridinfo7, pathname: str):
 
     elif grid_type == 430:
         # Specified
-        info_flat_size = ctypes.sizeof(SpecifiedInfo6)
         info_size = 160
         info_gsize = 124
 
@@ -389,7 +388,6 @@ def gridinfo7_to_gridinfo6(gridinfo7, pathname: str):
         if count > 0:
             info6.crs_name = (ctypes.c_int32 * count)(*crs_name)
         info6.crs_name_length = count
-        info_flat_size += count * 4
 
         # CRS definition
         crs = str_to_ints(info7.crs)
@@ -397,7 +395,6 @@ def gridinfo7_to_gridinfo6(gridinfo7, pathname: str):
         info6.crs_def_length = count
         if count > 0:
             info6.crs_def = (ctypes.c_int32 * count)(*crs)
-        info_flat_size += count * 4
 
         # Cell zero coordinates
         info6.xcoord_cell0 = info7.coords_cell0[0]
@@ -412,11 +409,15 @@ def gridinfo7_to_gridinfo6(gridinfo7, pathname: str):
         info6.tzid_length = count
         if count > 0:
             info6.tzid = (ctypes.c_int32 * count)(*tzid)
-        info_flat_size += count * 4
 
         info6.tzoffset = info7.tzoffset
         info6.is_interval = int(info7.is_interval)
         info6.time_stamped = int(info7.time_stamped)
+
+    if grid_type == 430:
+        # sizeof() counts the three string pointers and alignment padding of the
+        # ctypes structure, which are not part of the flat header that is stored.
+        info_flat_size = 4 * info6.to_int_array().size
 
     info6.info_fsize = info_flat_size
     info6.info_size = info_size
