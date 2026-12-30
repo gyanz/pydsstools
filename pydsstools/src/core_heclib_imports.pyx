@@ -14,7 +14,7 @@ from cpython.unicode cimport PyUnicode_DecodeASCII
 from libc.stdint cimport int16_t, int32_t,SIZE_MAX
 from libc.stddef  cimport size_t
 from libc.stdlib cimport malloc,calloc, free
-from libc.string cimport strlen, memcpy
+from libc.string cimport strlen, memcpy, memset
 from libc.math cimport floor,ceil
 #from _chelper cimport *
 from checlib cimport *
