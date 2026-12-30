@@ -292,7 +292,7 @@ class GridInfo6Base:
                     if issubclass(_typ, (ctypes.c_float,)):
                         val = int32_to_float32(val)
                     vals.append(val)
-                if isinstance(vals[0], float):
+                if issubclass(_typ, (ctypes.c_float,)):
                     setattr(info, name, (ctypes.c_float * length)(*vals))
                 else:
                     setattr(info, name, (ctypes.c_int32 * length)(*vals))
@@ -505,9 +505,8 @@ class GridInfo6Base:
             crs_name = ints_to_str(data).strip()
             if not crs_name:
                 # Try to extract from crs_def
-                crs_name = crs_short_name(self._infer_crs())
-                if crs_name is None:
-                    crs_name = ""
+                # crs_short_name returns False when the definition cannot be parsed
+                crs_name = crs_short_name(self._infer_crs()) or ""
             return crs_name
 
         return ""

@@ -42,7 +42,9 @@ cdef class SpatialGridStruct:
         cdef char* result = ''
         if self.zsgs:
             result = self.zsgs[0].pathname
-        return result
+            if result:
+                return result
+        return ''
 
     cdef int size(self):
         cdef:
@@ -96,10 +98,12 @@ cdef class SpatialGridStruct:
         return result
 
     cdef str srs_name(self):
-        cdef char* result = ''
+        cdef char* result = NULL
         if self.zsgs:
             result = self.zsgs[0]._srsName
-        return result
+            if result:
+                return result
+        return ''
 
     cdef str srs_definition(self):
         cdef:
@@ -171,10 +175,12 @@ cdef class SpatialGridStruct:
         return result
 
     cdef str timeZoneID(self):
-        cdef char* result = ''
+        cdef char* result = NULL
         if self.zsgs:
             result = self.zsgs[0]._timeZoneID
-        return result
+            if result:
+                return result
+        return ''
 
     cdef int timeZoneRawOffset(self):
         cdef int result = 0
