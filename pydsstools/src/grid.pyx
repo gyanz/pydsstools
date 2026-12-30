@@ -860,10 +860,15 @@ cdef int get_grid_datalen_from_path(long long *ifltab, const char* pathname):
     zstructFree(srs_ptr)
     return comp_len
 
+# Ints in the header fields that every ver0 grid type stores
+cdef enum:
+    MIN_GRID0_HEADER = 63
+
 cdef np.ndarray read_grid0(long long *ifltab, const char *pathname, object ginfo6, bint retrieve_data):
     cdef:
         int grid_type
         int flat_size = 0
+        int info_capacity = 0
         int flat_size_qc = 0
         np.ndarray info_flat
         int[::1] info_flat_mv
@@ -897,15 +902,32 @@ cdef np.ndarray read_grid0(long long *ifltab, const char *pathname, object ginfo
     grid_type = ginfo6.grid_type
 
     logger.info("Retrieve the flat gridinfo and length of compressed data as int from DSS file")
-    flat_size = ginfo6.info_fsize
-    info_flat = ginfo6.to_int_array()
+    # zreadx takes the header buffer capacity as a number of ints, not bytes.
+    # Query the stored length first so that the buffer always holds the header.
+    zreadx(ifltab, pathname,
+           dummy_int, &zero, &flat_size,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, &comp_data_len,
+           &plan, &found)
+
+    if found == 0:
+        return None
+
+    if flat_size < MIN_GRID0_HEADER:
+        logger.error('The ver0 grid header is too short ({} ints)'.format(flat_size))
+        return None
+
+    # Zeros, not the defaults of ginfo6, stand in for fields that are not stored.
+    info_flat = np.zeros(max(flat_size, ginfo6.to_int_array().size), dtype=np.int32)
     info_flat_mv = info_flat
+    info_capacity = info_flat.size
 
     #comp_data = np.empty(comp_data_len,dtype=np.int32)
     #comp_data_mv = comp_data
 
     zreadx(ifltab, pathname,
-           &info_flat_mv[0], &flat_size, &flat_size, # retrieves flat info since flat_size > 0
+           &info_flat_mv[0], &info_capacity, &flat_size, # retrieves flat info since flat_size > 0
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, &comp_data_len, # retrieves comp_data_len since second term is zero
@@ -1031,6 +1053,7 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
     cdef:
         char* pathname 
         int flat_size = 0
+        int info_capacity = 0
         int flat_size_qc = 0
         np.ndarray info_flat
         int grid_type
@@ -1068,13 +1091,30 @@ cdef int read_grid0_as_grid100(long long *ifltab, zStructSpatialGrid *zsgs, obje
 
     logger.info("Retrieve the flat gridinfo and length of compressed data as int from DSS file")
     logger.debug("QC: comp_data_len using func: %s",get_grid_datalen_from_path(ifltab,pathname))
-    # We already know info flat size
-    flat_size = ginfo6.info_fsize
-    info_flat = ginfo6.to_int_array()
+    # zreadx takes the header buffer capacity as a number of ints, not bytes.
+    # Query the stored length first so that the buffer always holds the header.
+    zreadx(ifltab, pathname,
+           dummy_int, &zero, &flat_size,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, dummy_int,
+           dummy_int, &zero, &comp_data_len,
+           &plan, &found)
+
+    if found == 0:
+        logger.error('The pathname does not corresponds to valid ver0 grid data')
+        return 0
+
+    if flat_size < MIN_GRID0_HEADER:
+        logger.error('The ver0 grid header is too short ({} ints)'.format(flat_size))
+        return 0
+
+    # Zeros, not the defaults of ginfo6, stand in for fields that are not stored.
+    info_flat = np.zeros(max(flat_size, ginfo6.to_int_array().size), dtype=np.int32)
     info_flat_mv = info_flat
+    info_capacity = info_flat.size
 
     zreadx(ifltab, pathname,
-           &info_flat_mv[0], &flat_size, &flat_size, # retrieves flat info since flat_size > 0
+           &info_flat_mv[0], &info_capacity, &flat_size, # retrieves flat info since flat_size > 0
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, dummy_int,
            dummy_int, &zero, &comp_data_len, # retrieves comp_data_len since second term is zero
