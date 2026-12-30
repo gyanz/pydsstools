@@ -306,7 +306,7 @@ cdef class Open:
         return status
 
 
-    cpdef PairedDataStruct _read_pd(self, char *pathname, tuple window=None):
+    cpdef PairedDataStruct _read_pd(self, char *pathname, tuple window=None, int retrieve_doubles=1):
         """
         Read paired data from DSS file (internal method).
 
@@ -320,6 +320,8 @@ cdef class Open:
         window : tuple of (int, int, int, int) or None, optional
             Index window (1-based) as (row_start, row_end, col_start, col_end).
             If None, retrieves all data. Default is None.
+        retrieve_doubles : int, optional
+            0 to read values as stored, 1 as floats, 2 as doubles. Default is 1.
 
         Returns
         -------
@@ -335,8 +337,6 @@ cdef class Open:
         # indexes are 1-based
         cdef:
             zStructPairedData *zpds = NULL
-            # retrieve as float
-            int rsize_flag = 1
             int row_start, row_end, col_start, col_end
 
         zpds = zstructPdNew(pathname)
@@ -348,7 +348,7 @@ cdef class Open:
             zpds[0].startingCurve = col_start
             zpds[0].endingCurve = col_end
 
-        self.read_status = zpdRetrieve(self.ifltab, zpds, rsize_flag)
+        self.read_status = zpdRetrieve(self.ifltab, zpds, retrieve_doubles)
         isError(self.read_status)
         pd_st = createPDS(zpds)
         return pd_st

@@ -44,8 +44,8 @@ cdef class PairedDataStruct:
         Returns
         -------
             x,curves and labels_list
-            x: cython array of x axis values which is common for all the curves
-            curves: multidimension cython array with each row representing a curve
+            x: numpy array of x axis values which is common for all the curves
+            curves: 2-D numpy array with each row representing a curve
             labels_list: list containing names of the curves
 
         Notes
@@ -56,45 +56,38 @@ cdef class PairedDataStruct:
             * Paired data conventions is the first row is row 1 and the first
               column is column 1, not row 0 or column 0.        
         """
+        return self.x_data, self.y_data, self.y_labels
+
+    cdef object _values_array(self, void *floats, void *doubles, int nrows, int ncols):
+        """Array over the float or the double buffer, whichever heclib filled.
+
+        The buffers belong to this object, so the array keeps a reference to it.
+        """
         cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_xdata = view.array(shape=(1,rows), 
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-            view.array ca_view_ydata = view.array(shape=(cols,rows),
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_xdata.data = <char *>(self.zpds[0].floatOrdinates)
-        ca_view_ydata.data = <char *>(self.zpds[0].floatValues)
-        labels_list = self.labels
-        return ca_view_xdata,ca_view_ydata,labels_list
+            np.npy_intp dims[2]
+            np.ndarray arr
+        dims[0] = nrows
+        dims[1] = ncols
+        if doubles != NULL:
+            arr = np.PyArray_SimpleNewFromData(2, dims, np.NPY_DOUBLE, doubles)
+        elif floats != NULL:
+            arr = np.PyArray_SimpleNewFromData(2, dims, np.NPY_FLOAT, floats)
+        else:
+            return None
+        np.set_array_base(arr, self)
+        return arr
 
     @property
     def x_data(self):
-        cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_xdata = view.array(shape=(1,rows), 
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_xdata.data = <char *>(self.zpds[0].floatOrdinates)
-        return ca_view_xdata
+        if self.zpds:
+            return self._values_array(self.zpds[0].floatOrdinates,
+                                      self.zpds[0].doubleOrdinates, 1, self.rows)
 
     @property
     def y_data(self):
-        cdef:
-            int rows = self.rows
-            int cols = self.cols
-            view.array ca_view_ydata = view.array(shape=(cols,rows),
-                                            itemsize=sizeof(float),format='f',
-                                            allocate_buffer=False)
-
-        ca_view_ydata.data = <char *>(self.zpds[0].floatValues)
-        return ca_view_ydata
+        if self.zpds:
+            return self._values_array(self.zpds[0].floatValues,
+                                      self.zpds[0].doubleValues, self.cols, self.rows)
 
     @property
     def data_type(self):

@@ -391,6 +391,7 @@ represents a relationship rather than a time series.
 | `fid.read_pd(pathname)` | `DataFrame` | Read all data as pandas DataFrame. |
 | `fid.read_pd(pathname, window=(...))` | `DataFrame` | Read a sub-region. |
 | `fid.read_pd(pathname, dataframe=False)` | `PairedDataStruct` | Read as low-level structure. |
+| `fid.read_pd(pathname, value_precision="double")` | `DataFrame` | Read as 64-bit doubles; `"native"` reads values as stored. |
 | `fid.read_pd_labels(pathname)` | `dict` | Get `{primary: label}` mapping. |
 | `fid.pd_info(pathname)` | `dict` | Get record dimensions and metadata. |
 

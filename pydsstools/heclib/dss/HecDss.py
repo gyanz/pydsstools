@@ -523,6 +523,7 @@ class Open(_Open):
         window: Optional[tuple[int, int, int, int]] = None,
         dataframe: Optional[bool] = True,
         location: Optional[bool] = None,
+        value_precision: Literal["float", "double", "native"] = "float",
     ) -> Union[pd.DataFrame, PairedDataStruct, tuple]:
         """
         Read paired data from DSS file.
@@ -556,6 +557,12 @@ class Open(_Open):
             and return ``(result, LocationInfo)``.  If no location record exists
             a warning is logged and ``None`` is returned in its place.  Default
             is None (return data only).  DSS-6 files raise ``NotImplementedError``.
+        value_precision : {"float", "double", "native"}, optional
+            Precision of the ordinates and curve values. Default is "float".
+
+            * "float"  : Return 32-bit floats.
+            * "double" : Return 64-bit doubles.
+            * "native" : Return values as stored.
 
         Returns
         -------
@@ -591,6 +598,12 @@ class Open(_Open):
         """
         pathname = DssPathName(pathname)
 
+        if value_precision not in _PRECISION_MAP:
+            raise ValueError(
+                f"Invalid value_precision {value_precision!r}. "
+                f"Must be one of: {list(_PRECISION_MAP)}"
+            )
+
         if window:
             logger.debug(f"Input paired data window = '{window}'")
             size_info = self._pd_info(pathname.text())
@@ -609,7 +622,7 @@ class Open(_Open):
 
             logger.debug(f"Updated window = '{window}'")
 
-        pds = super()._read_pd(pathname.text(), window)
+        pds = super()._read_pd(pathname.text(), window, _PRECISION_MAP[value_precision])
         result = pds
 
         if dataframe:
@@ -638,7 +651,7 @@ class Open(_Open):
             logger.debug(f'Revised alias columns: {alias_colnames}')
             column_names = pd.MultiIndex.from_arrays([primary_colnames, alias_colnames], names=["primary", "labels"])
 
-            indx = list(x_data[0])
+            indx = x_data[0].tolist()
             df = pd.DataFrame(
                 data=tb, index=indx, columns=column_names, copy=True
             )
